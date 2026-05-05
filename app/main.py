@@ -8,12 +8,19 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 if __package__ in (None, ""):
-    # Supports running this file directly (e.g., PyCharm "main.py" debug config).
     sys.path.append(str(Path(__file__).resolve().parents[1]))
+
     from app.resources.HarryPotterResource import (
         HarryPotterCharacter,
         HarryPotterCollection,
         HarryPotterResource,
+    )
+    from app.resources.CustomerResource import Customer, CustomerCollection, CustomerResource
+    from app.resources.OrderResource import Order, OrderCollection, OrderResource
+    from app.resources.OrderDetailsResource import (
+        OrderDetail,
+        OrderDetailCollection,
+        OrderDetailsResource,
     )
 else:
     from .resources.HarryPotterResource import (
@@ -21,15 +28,32 @@ else:
         HarryPotterCollection,
         HarryPotterResource,
     )
+    from .resources.CustomerResource import Customer, CustomerCollection, CustomerResource
+    from .resources.OrderResource import Order, OrderCollection, OrderResource
+    from .resources.OrderDetailsResource import (
+        OrderDetail,
+        OrderDetailCollection,
+        OrderDetailsResource,
+    )
 
 
 def _get_app_name() -> str:
-    # Keep settings minimal in this starter; use environment variables when needed.
     return os.getenv("APP_NAME", "Starter FastAPI App")
 
 
+db_config = {
+    "host": os.getenv("MYSQL_HOST", "localhost"),
+    "user": os.getenv("MYSQL_USER", "root"),
+    "password": os.getenv("MYSQL_PASSWORD", ""),
+    "database": os.getenv("MYSQL_DATABASE", "classicmodels"),
+}
+
 app = FastAPI(title=_get_app_name(), version="0.1.0")
+
 harry_potter_resource = HarryPotterResource()
+customer_resource = CustomerResource(db_config)
+order_resource = OrderResource(db_config)
+orderdetails_resource = OrderDetailsResource(db_config)
 
 
 class EchoRequest(BaseModel):
@@ -50,6 +74,8 @@ def health() -> dict[str, str]:
 def echo(payload: EchoRequest) -> EchoRequest:
     return payload
 
+
+# Harry Potter example routes
 
 @app.get("/harry-potter", tags=["harry-potter"])
 def get_harry_potter_characters(
@@ -77,8 +103,7 @@ def get_harry_potter_character_by_id(character_id: str) -> HarryPotterCharacter:
 
 @app.post("/harry-potter", tags=["harry-potter"])
 def create_harry_potter_character(new_data: HarryPotterCharacter) -> str:
-    new_id = harry_potter_resource.post(new_data)
-    return str(new_id)
+    return str(harry_potter_resource.post(new_data))
 
 
 @app.put("/harry-potter/{character_id}", tags=["harry-potter"])
@@ -98,6 +123,156 @@ def delete_harry_potter_character(character_id: str) -> dict[str, int]:
     return {"deleted": deleted}
 
 
+# Customer routes
+
+@app.get("/customers", tags=["customers"])
+def get_customers(
+    customerName: str | None = None,
+    city: str | None = None,
+    country: str | None = None,
+) -> CustomerCollection:
+    template: dict = {}
+    if customerName is not None:
+        template["customerName"] = customerName
+    if city is not None:
+        template["city"] = city
+    if country is not None:
+        template["country"] = country
+    return customer_resource.get(template)
+
+
+@app.get("/customers/{customerNumber}", tags=["customers"])
+def get_customer_by_id(customerNumber: int) -> Customer:
+    try:
+        return customer_resource.get_by_id(str(customerNumber))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/customers", tags=["customers"])
+def create_customer(new_data: Customer) -> str:
+    try:
+        return customer_resource.post(new_data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.put("/customers/{customerNumber}", tags=["customers"])
+def update_customer(customerNumber: int, new_data: Customer) -> dict[str, int]:
+    try:
+        updated = customer_resource.put(str(customerNumber), new_data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if updated == 0:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return {"updated": updated}
+
+
+@app.delete("/customers/{customerNumber}", tags=["customers"])
+def delete_customer(customerNumber: int) -> dict[str, int]:
+    deleted = customer_resource.delete(str(customerNumber))
+    if deleted == 0:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return {"deleted": deleted}
+
+
+# Order routes
+
+@app.get("/orders", tags=["orders"])
+def get_orders(
+    status: str | None = None,
+    customerNumber: int | None = None,
+) -> OrderCollection:
+    template: dict = {}
+    if status is not None:
+        template["status"] = status
+    if customerNumber is not None:
+        template["customerNumber"] = customerNumber
+    return order_resource.get(template)
+
+
+@app.get("/orders/{orderNumber}", tags=["orders"])
+def get_order_by_id(orderNumber: int) -> Order:
+    try:
+        return order_resource.get_by_id(str(orderNumber))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/orders", tags=["orders"])
+def create_order(new_data: Order) -> str:
+    try:
+        return order_resource.post(new_data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.put("/orders/{orderNumber}", tags=["orders"])
+def update_order(orderNumber: int, new_data: Order) -> dict[str, int]:
+    try:
+        updated = order_resource.put(str(orderNumber), new_data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if updated == 0:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return {"updated": updated}
+
+
+@app.delete("/orders/{orderNumber}", tags=["orders"])
+def delete_order(orderNumber: int) -> dict[str, int]:
+    deleted = order_resource.delete(str(orderNumber))
+    if deleted == 0:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return {"deleted": deleted}
+
+
+# Order detail routes
+
+@app.get("/orderdetails", tags=["orderdetails"])
+def get_orderdetails(
+    orderNumber: int | None = None,
+    productCode: str | None = None,
+) -> OrderDetailCollection:
+    template: dict = {}
+    if orderNumber is not None:
+        template["orderNumber"] = orderNumber
+    if productCode is not None:
+        template["productCode"] = productCode
+    return orderdetails_resource.get(template)
+
+
+@app.post("/orderdetails", tags=["orderdetails"])
+def create_orderdetail(new_data: OrderDetail) -> str:
+    try:
+        return orderdetails_resource.post(new_data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/orders/{orderNumber}/orderdetails", tags=["orderdetails"])
+def get_orderdetails_by_order(orderNumber: int) -> OrderDetailCollection:
+    return orderdetails_resource.get_by_id(str(orderNumber))
+
+
+@app.put("/orders/{orderNumber}/orderdetails", tags=["orderdetails"])
+def update_orderdetail(orderNumber: int, new_data: OrderDetail) -> dict[str, int]:
+    try:
+        updated = orderdetails_resource.put(str(orderNumber), new_data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if updated == 0:
+        raise HTTPException(status_code=404, detail="Order detail not found")
+    return {"updated": updated}
+
+
+@app.delete("/orders/{orderNumber}/orderdetails", tags=["orderdetails"])
+def delete_orderdetails_by_order(orderNumber: int) -> dict[str, int]:
+    deleted = orderdetails_resource.delete(str(orderNumber))
+    if deleted == 0:
+        raise HTTPException(status_code=404, detail="Order details not found")
+    return {"deleted": deleted}
+
+
 if __name__ == "__main__":
     import uvicorn
 
@@ -105,4 +280,3 @@ if __name__ == "__main__":
     port = int(os.getenv("PORT", "8000"))
 
     uvicorn.run(app, host=host, port=port)
-
